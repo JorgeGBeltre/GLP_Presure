@@ -55,11 +55,11 @@ TEST(FirmwareController, ProvisionedDeviceStartsConnecting) {
     EXPECT_EQ(f.controller.state(), State::Connecting);
 }
 
-TEST(FirmwareController, UnprovisionedDeviceStartsProvisioning) {
+TEST(FirmwareController, UnprovisionedDeviceStartsConnectingOfflineWait) {
     Fixture f;
     f.repo.provisioned = false;
     f.controller.setup();
-    EXPECT_EQ(f.controller.state(), State::Provisioning);
+    EXPECT_EQ(f.controller.state(), State::Connecting);
 }
 
 TEST(FirmwareController, ForceProvisioningOverridesProvisionedFlag) {
@@ -69,13 +69,14 @@ TEST(FirmwareController, ForceProvisioningOverridesProvisionedFlag) {
     EXPECT_EQ(f.controller.state(), State::Provisioning);
 }
 
-TEST(FirmwareController, ProvisioningRebootsAfterPortalTimeout) {
+TEST(FirmwareController, ProvisioningTransitionsToOfflineWaitAfterPortalTimeout) {
     Fixture f;
-    f.controller.setup();
+    f.controller.setup(/*forceProvisioning=*/true);
     f.controller.tick();
     EXPECT_EQ(f.ble.runs, 1);
     EXPECT_EQ(f.wifiAp.runs, 1);
-    EXPECT_EQ(f.system.reboots, 1);
+    EXPECT_EQ(f.system.reboots, 0);
+    EXPECT_EQ(f.controller.state(), State::Connecting);
 }
 
 TEST(FirmwareController, ConnectingTransitionsToOperationalOnSuccess) {

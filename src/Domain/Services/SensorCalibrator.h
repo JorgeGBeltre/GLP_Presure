@@ -21,7 +21,7 @@ public:
 
     /** R (Ω) → °C. Forma cerrada (rama T≥0) como semilla + 3 Newton sobre la CVD completa. */
     static float pt1000ToCelsius(float r) {
-        if (r <= 100.0f) return -200.0f;
+        if (!std::isfinite(r) || r <= 100.0f) return -200.0f;
         if (r >= 3500.0f) return 600.0f;
 
         const float disc = kA * kA - 4.0f * kB * (1.0f - r / kR0);
@@ -42,7 +42,8 @@ public:
 
     /** Divisor Pt1000 en brazo bajo: Vpin sobre Pt1000, Rref a Vexc. Devuelve R_pt (Ω). */
     static float resistanceFromVolts(float vPin, float rRef, float vExc) {
-        if (vPin <= 0.0f) return 0.0f;
+        if (!std::isfinite(vPin) || !std::isfinite(rRef) || !std::isfinite(vExc) ||
+            vPin <= 0.0f || rRef <= 0.0f || vExc <= 0.0f) return 0.0f;
         const float denom = vExc - vPin;
         if (denom <= 1e-4f) return 1e6f; // casi abierto / riel alto
         return rRef * vPin / denom;
@@ -50,6 +51,7 @@ public:
 
     /** Presión lineal de 2 puntos: bar = slope*V + offset. */
     static float voltsToBar(float v, float slope, float offset) {
+        if (!std::isfinite(v) || !std::isfinite(slope) || !std::isfinite(offset)) return 0.0f;
         return slope * v + offset;
     }
 };

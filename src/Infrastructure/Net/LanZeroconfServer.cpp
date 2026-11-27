@@ -111,9 +111,6 @@ void LanZeroconfServer::handleUdpDiscovery() {
     doc["adopt_ready"]       = (std::strcmp(credMode, "adopt_only") == 0);
     doc["apn"]               = effectiveApn;
     doc["account_bound"]     = isAccountBound();
-    if (!isAccountBound()) {
-        doc["apikey"] = devCfg.deviceKey.c_str();
-    }
 
     char out[512];
     size_t outLen = serializeJson(doc, out, sizeof(out));
@@ -197,6 +194,14 @@ void LanZeroconfServer::dispatchZeroconf(const char* uri, const String& rawBody,
 
     domain::DeviceConfig devCfg;
     configRepo_.load(devCfg);
+
+    const bool isPublicReadUri =
+        std::strcmp(uri, "/zeroconf/info") == 0 ||
+        std::strcmp(uri, "/zeroconf/signal_strength") == 0;
+    if (isAccountBound() && !isEncrypted && !isPublicReadUri) {
+        writeError(401);
+        return;
+    }
 
     if (isEncrypted) {
         const char* ivB64 = outerDoc["iv"];
