@@ -79,13 +79,13 @@ Firmware for **remote measurement of Liquefied Petroleum Gas (LPG)** in horizont
 ## Added Functions & Modules
 
 ### 1. Domain Layer (`src/Domain/`)
-- `DeviceConfig` ([`DeviceConfig.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Domain/Entities/DeviceConfig.h)): Added `deviceKey`, `bindToken`, and `sledOnline` attributes.
-- `IndicatorStatus`, `IIndicator::update()`, `IIndicator::setSledOnline()`, `IIndicator::isSledOnline()` ([`IIndicator.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Domain/Interfaces/IIndicator.h)): Added states `Provisioning`, `QuickPairing`, `CompatibleAp`, `Connecting`, `Operational`, `OtaProgress`, `Anomaly`, and `Error`.
-- `ButtonEvent`, `IButtonHandler` ([`IButtonHandler.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Domain/Interfaces/IButtonHandler.h)): Pure interface for physical button handling (`None`, `ShortPress`, `LongPress`).
-- `IConfigRepository::saveSledOnline()` ([`IConfigRepository.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Domain/Interfaces/IConfigRepository.h)).
+- `DeviceConfig` ([`DeviceConfig.h`](src/Domain/Entities/DeviceConfig.h)): Added `deviceKey`, `bindToken`, and `sledOnline` attributes.
+- `IndicatorStatus`, `IIndicator::update()`, `IIndicator::setSledOnline()`, `IIndicator::isSledOnline()` ([`IIndicator.h`](src/Domain/Interfaces/IIndicator.h)): Added states `Provisioning`, `QuickPairing`, `CompatibleAp`, `Connecting`, `Operational`, `OtaProgress`, `Anomaly`, and `Error`.
+- `ButtonEvent`, `IButtonHandler` ([`IButtonHandler.h`](src/Domain/Interfaces/IButtonHandler.h)): Pure interface for physical button handling (`None`, `ShortPress`, `LongPress`).
+- `IConfigRepository::saveSledOnline()` ([`IConfigRepository.h`](src/Domain/Interfaces/IConfigRepository.h)).
 
 ### 2. Application Layer (`src/Application/`)
-- `CryptoUtils` ([`CryptoUtils.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Application/Services/CryptoUtils.h), [`CryptoUtils.cpp`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Application/Services/CryptoUtils.cpp)):
+- `CryptoUtils` ([`CryptoUtils.h`](src/Application/Services/CryptoUtils.h), [`CryptoUtils.cpp`](src/Application/Services/CryptoUtils.cpp)):
   - `computeMd5()`
   - `deriveLanKey()`
   - `aes128CbcEncryptPkcs7()`
@@ -96,26 +96,26 @@ Firmware for **remote measurement of Liquefied Petroleum Gas (LPG)** in horizont
   - `encryptZeroconfPayload()`
 
 ### 3. Infrastructure & Presentation Layers (`src/Infrastructure/`, `src/Presentation/`)
-- `GpioButton` ([`GpioButton.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Infrastructure/Button/GpioButton.h), [`GpioButton.cpp`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Infrastructure/Button/GpioButton.cpp)):
+- `GpioButton` ([`GpioButton.h`](src/Infrastructure/Button/GpioButton.h), [`GpioButton.cpp`](src/Infrastructure/Button/GpioButton.cpp)):
   - `onButtonFallingEdgeIsr()`, `init()`, `update()`, `isPhysicallyPressed()` (`25 ms` sample tick, `50 ms` debounce filter, and immediate `LongPress` emission at `5,000 ms`).
-- `GpioIndicator` ([`GpioIndicator.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Infrastructure/Indicator/GpioIndicator.h)):
+- `GpioIndicator` ([`GpioIndicator.h`](src/Infrastructure/Indicator/GpioIndicator.h)):
   - `setSledOnline()`, `isSledOnline()`, `show()`, `update()`.
-- NVS Persistence ([`nvs_config.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Infrastructure/Config/nvs_config.h), [`nvs_config.cpp`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Infrastructure/Config/nvs_config.cpp), [`NvsConfigRepository.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Infrastructure/Config/NvsConfigRepository.h)):
+- NVS Persistence ([`nvs_config.h`](src/Infrastructure/Config/nvs_config.h), [`nvs_config.cpp`](src/Infrastructure/Config/nvs_config.cpp), [`NvsConfigRepository.h`](src/Infrastructure/Config/NvsConfigRepository.h)):
   - `getDefaultChipId()`, `getDefaultDeviceKey()`, `saveSledOnlineNvs()`, `isAccountBound()`, `setCellularProvisioningSnapshot()`, `resolveDeviceCredentialMode()`, `computeUnlinkProofHex()`, and `verifyUnlinkProof()`.
-- Quick Pairing & SoftAP Provisioning ([`ble_provisioning.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Infrastructure/Provisioning/ble_provisioning.h), [`ble_provisioning.cpp`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Infrastructure/Provisioning/ble_provisioning.cpp), [`wifi_ap_provisioning.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Infrastructure/Provisioning/wifi_ap_provisioning.h), [`wifi_ap_provisioning.cpp`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Infrastructure/Provisioning/wifi_ap_provisioning.cpp), [`ProvisioningPortals.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Infrastructure/Provisioning/ProvisioningPortals.h)):
+- Quick Pairing & SoftAP Provisioning ([`ble_provisioning.h`](src/Infrastructure/Provisioning/ble_provisioning.h), [`ble_provisioning.cpp`](src/Infrastructure/Provisioning/ble_provisioning.cpp), [`wifi_ap_provisioning.h`](src/Infrastructure/Provisioning/wifi_ap_provisioning.h), [`wifi_ap_provisioning.cpp`](src/Infrastructure/Provisioning/wifi_ap_provisioning.cpp), [`ProvisioningPortals.h`](src/Infrastructure/Provisioning/ProvisioningPortals.h)):
   - `parseJsonCredentials()`, `parseKeyValueFrame()`, `parseFrame()`
   - `PortWriteCallback`, `FloatWriteCallback`, `DevKeyCallback`, `BindTokenCallback`, `FrameCallback`, `SaveCallback`
   - `runQuickPairing()`
   - `BleProvisioningPortal::runInteractive()`
   - `WifiApProvisioningPortal::runInteractive()`
-  - `runPairingWorkflow()` in [`main.cpp`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Presentation/main.cpp).
-- Local LAN Zeroconf Server ([`LanZeroconfServer.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Infrastructure/Net/LanZeroconfServer.h), [`LanZeroconfServer.cpp`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Infrastructure/Net/LanZeroconfServer.cpp)):
+  - `runPairingWorkflow()` in [`main.cpp`](src/Presentation/main.cpp).
+- Local LAN Zeroconf Server ([`LanZeroconfServer.h`](src/Infrastructure/Net/LanZeroconfServer.h), [`LanZeroconfServer.cpp`](src/Infrastructure/Net/LanZeroconfServer.cpp)):
   - `loop()`, `notifyMdnsStateChange()`, `startServer()`, `stopServer()`, `registerEndpoint()`, `dispatchZeroconf()`.
-- Stationary Tank Security & Cellular Intelligence ([`TinyGpsProvider.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Infrastructure/Gps/TinyGpsProvider.h), [`Mpu6050TiltProvider.h`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Infrastructure/Sensors/Mpu6050TiltProvider.h), [`sim_module.cpp`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Infrastructure/Net/sim_module.cpp)):
+- Stationary Tank Security & Cellular Intelligence ([`TinyGpsProvider.h`](src/Infrastructure/Gps/TinyGpsProvider.h), [`Mpu6050TiltProvider.h`](src/Infrastructure/Sensors/Mpu6050TiltProvider.h), [`sim_module.cpp`](src/Infrastructure/Net/sim_module.cpp)):
   - `TinyGpsProvider::location()` with Haversine static drift pinning (`GTRDF`, `<= 30 m`), unauthorized tank relocation tamper alarm with `+15 m` exit hysteresis (`GTTOW` / `GTGEO`, `>= 50 m` set / `< 35 m` clear), and SIM7600 LBS Cell ID / `AT+CLBS=1,1` fallback enrichment (`getSimLbsSnapshot`).
   - `Mpu6050TiltProvider::read()` with 3-axis acceleration magnitude (`accelMagnitudeG`) and seismic/mechanical shock detection (`GTCRA`, `seismicImpactDetected`).
   - `autoResolveApnFromImsi()`, `getSimLbsSnapshot()` (`AT+CPSI?`, `+CEREG=2`/`+CGREG=2`/`+CREG=2`, `AT+CLBS=1,1`), `recoverSimModemIfAllowed()` (`300 s` cooldown, suppressed during OTA), `getSimModemRecoveries()`, `isSimJammingDetected()`, and `getSimResolvedApn()` in `sim_module.cpp`.
-- Boot Diagnostics, Watchdog & Offline Store-and-Forward ([`EspSystemControl.h`](file:///c:/Users/Jorge/Desktop/Plataforma%20de%20IoT/References/Dispositivos/GLP_Presure/src/Infrastructure/System/EspSystemControl.h), [`Mqttv5Transport.cpp`](file:///c:/Users/Jorge/Desktop/Plataforma%20de%20IoT/References/Dispositivos/GLP_Presure/src/Infrastructure/Messaging/Mqttv5Transport.cpp), [`mqtt_client.cpp`](file:///c:/Users/Jorge/Desktop/Plataforma%20de%20IoT/References/Dispositivos/GLP_Presure/src/Infrastructure/Messaging/mqtt_client.cpp), [`FirmwareController.cpp`](file:///c:/Users/Jorge/Desktop/Plataforma%20de%20IoT/References/Dispositivos/GLP_Presure/src/Application/Controllers/FirmwareController.cpp)):
+- Boot Diagnostics, Watchdog & Offline Store-and-Forward ([`EspSystemControl.h`](src/Infrastructure/System/EspSystemControl.h), [`Mqttv5Transport.cpp`](src/Infrastructure/Messaging/Mqttv5Transport.cpp), [`mqtt_client.cpp`](src/Infrastructure/Messaging/mqtt_client.cpp), [`FirmwareController.cpp`](src/Application/Controllers/FirmwareController.cpp)):
   - `EspSystemControl::initBootAndWatchdog()`, `heartbeat()`, `setWatchdogPaused()`, and `markGracefulReboot()` backed by `RTC_NOINIT_ATTR` and a periodic `esp_timer` 2-stage watchdog.
   - `Mqttv5Transport` `12`-slot bounded store-and-forward queue (`<= 2560` B, `flushQueue(2)` paced drain) buffering critical anomaly/tamper/seismic/jamming snapshots while `TelemetryService::loop()` keeps 2D EKF fusion running offline.
   - Single-owner exponential reconnect backoff (`2 s` → `60 s` + jitter) in `FirmwareController::runConnecting()` with `mqtt.setAutoReconnect(false)` and `mqtt.begin(getActiveNetworkClient(), ...)` active-socket re-binding on every reconnect.
@@ -294,7 +294,7 @@ Clients can configure the device via the following characteristic UUIDs (secret 
 
 ## Local LAN HTTP Diagnostics (`/zeroconf/*`) & mDNS
 
-When the Wi-Fi link is active, [`LanZeroconfServer`](file:///c:/Users/Jorge/Music/interruptor%20wifi/GLP_Presure/src/Infrastructure/Net/LanZeroconfServer.h) listens on HTTP port **`8081`**, advertises `_iot._tcp.local` (`iot_<DeviceID>.local`, TXT `type=glp_pressure`) via mDNS, and answers local UDP broadcast discovery probes on port **`48899`** (`IOT_DISCOVER`):
+When the Wi-Fi link is active, [`LanZeroconfServer`](src/Infrastructure/Net/LanZeroconfServer.h) listens on HTTP port **`8081`**, advertises `_iot._tcp.local` (`iot_<DeviceID>.local`, TXT `type=glp_pressure`) via mDNS, and answers local UDP broadcast discovery probes on port **`48899`** (`IOT_DISCOVER`):
 
 | HTTP `:8081` Endpoint | Description |
 |---|---|
