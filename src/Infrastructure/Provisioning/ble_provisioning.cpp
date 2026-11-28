@@ -81,7 +81,7 @@ static void buildBleStateJson(String& out) {
     idDoc["channel_count"]          = 1;
     idDoc["device_id"]              = config.device_id;
     idDoc["chip_id"]                = config.device_id;
-    idDoc["device_key"]             = config.device_key;
+    idDoc["device_key"]             = isAccountBound() ? "" : config.device_key;
     idDoc["mac"]                    = WiFi.macAddress();
     idDoc["version"]                = GLP_FIRMWARE_VERSION;
     idDoc["config_state"]           = resolveDeviceConfigState(wifiConn, cellConn, false);
@@ -152,6 +152,9 @@ static bool parseJsonCredentials(const std::string& raw) {
         Serial.printf("[BLE] Error parseando trama JSON: %s\n", error.c_str());
         return false;
     }
+
+    const auto prevConfig = config;
+    const String existingKey = config.device_key;
 
     if (doc.containsKey("apn")) {
         String nextApn = doc["apn"].as<String>();
@@ -225,6 +228,15 @@ static bool parseJsonCredentials(const std::string& raw) {
         config.sled_online = (sl != "off" && sl != "0" && sl != "false");
     }
 
+    if (isAccountBound() && hasBrokerBundle) {
+        String incomingKey = doc["device_key"] | (doc["devicekey"] | "");
+        if (existingKey.length() >= 8 && incomingKey != existingKey) {
+            config = prevConfig;
+            Serial.println("[BLE] Rechazada re-vinculación GLP: dispositivo ya vinculado a una cuenta.");
+            return false;
+        }
+    }
+
     if (hasBrokerBundle) {
         config.account_bound = true;
     }
@@ -241,6 +253,9 @@ static bool parseKeyValueFrame(const std::string& raw) {
         return s.substr(start, end - start + 1);
     };
 
+    const auto prevConfig = config;
+    const String existingKey = config.device_key;
+    String incomingKey;
     bool matched = false;
     bool hasBrokerBundle = false;
     std::string cur = raw;
@@ -270,11 +285,19 @@ static bool parseKeyValueFrame(const std::string& raw) {
         else if ((k == "account" || k == "user" || k == "mqtt_user" || k == "api_key") && !v.empty()) { config.mqtt_user = v.c_str(); matched = true; hasBrokerBundle = true; }
         else if (k == "mqtt_pass" || k == "pass_mqtt") { config.mqtt_pass = v.c_str(); matched = true; }
         else if ((k == "device_id" || k == "id" || k == "deviceid") && !v.empty()) { config.device_id = v.c_str(); matched = true; }
-        else if ((k == "device_key" || k == "devicekey" || k == "apikey") && v.size() >= 8) { config.device_key = v.c_str(); matched = true; }
+        else if ((k == "device_key" || k == "devicekey" || k == "apikey") && v.size() >= 8) { incomingKey = v.c_str(); config.device_key = v.c_str(); matched = true; }
         else if ((k == "bind_token" || k == "token") && !v.empty()) { config.bind_token = v.c_str(); matched = true; hasBrokerBundle = true; }
         else if (k == "ota_hmac_key" || k == "ota_key") { config.ota_hmac_key = v.c_str(); matched = true; }
         else if (k == "tank_radius_cm" || k == "radius") { config.tank_radius_cm = atof(v.c_str()); matched = true; }
         else if (k == "tank_length_cm" || k == "length") { config.tank_length_cm = atof(v.c_str()); matched = true; }
+    }
+
+    if (isAccountBound() && hasBrokerBundle) {
+        if (existingKey.length() >= 8 && incomingKey != existingKey) {
+            config = prevConfig;
+            Serial.println("[BLE] Rechazada re-vinculación GLP: dispositivo ya vinculado a una cuenta.");
+            return false;
+        }
     }
 
     if (hasBrokerBundle) {
@@ -551,7 +574,7 @@ QuickPairingResult runQuickPairing(unsigned long timeoutMs,
     NimBLECharacteristic* devKeyChar = service->createCharacteristic(
         CHAR_DEVKEY_UUID, NIMBLE_PROPERTY::READ);
     devKeyChar->setCallbacks(new DevKeyCallback());
-    devKeyChar->setValue(config.device_key.c_str());
+    devKeyChar->setValue(isAccountBound() ? "" : config.device_key.c_str());
 
     NimBLECharacteristic* bindTokenChar = service->createCharacteristic(
         CHAR_BINDTOKEN_UUID, NIMBLE_PROPERTY::WRITE);

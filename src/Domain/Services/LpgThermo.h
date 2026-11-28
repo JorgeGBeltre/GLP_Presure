@@ -25,19 +25,22 @@ public:
 
     /** Densidad del líquido (kg/L) a T (°C), mezcla por fracción de propano [0..1]. */
     static float densityKgL(float tempC, float propaneFraction) {
-        const float frac = std::clamp(propaneFraction, 0.0f, 1.0f);
-        const float rhoP = interp(tempC, kPropane);
-        const float rhoB = interp(tempC, kButane);
-        return frac * rhoP + (1.0f - frac) * rhoB;
+        const float safeT = std::isfinite(tempC) ? tempC : 15.0f;
+        const float safeFrac = std::isfinite(propaneFraction) ? std::clamp(propaneFraction, 0.0f, 1.0f) : 0.7f;
+        const float rhoP = interp(safeT, kPropane);
+        const float rhoB = interp(safeT, kButane);
+        return safeFrac * rhoP + (1.0f - safeFrac) * rhoB;
     }
 
     /** Masa (kg) = densidad (kg/L) · volumen (L). */
     static float massKg(float densityKgL, float volumeLiters) {
+        if (!std::isfinite(densityKgL) || !std::isfinite(volumeLiters) || volumeLiters < 0.0f) return 0.0f;
         return densityKgL * volumeLiters;
     }
 
     /** Volumen corregido a 15 °C (L) para facturación: masa / ρ(15). Salida separada. */
     static float volume15C(float massKg, float propaneFraction) {
+        if (!std::isfinite(massKg) || massKg < 0.0f) return 0.0f;
         const float rho15 = densityKgL(15.0f, propaneFraction);
         return (rho15 > 0.0f) ? massKg / rho15 : 0.0f;
     }

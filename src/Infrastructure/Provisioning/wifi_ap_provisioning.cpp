@@ -8,6 +8,23 @@
 static AsyncWebServer webServer(80);
 static volatile bool _apConfigSaved = false;
 
+static String htmlEscapeAttr(const String& raw) {
+    String out;
+    out.reserve(raw.length() + 8);
+    for (unsigned int i = 0; i < raw.length(); ++i) {
+        char c = raw[i];
+        switch (c) {
+            case '&':  out += F("&amp;"); break;
+            case '<':  out += F("&lt;"); break;
+            case '>':  out += F("&gt;"); break;
+            case '"':  out += F("&quot;"); break;
+            case '\'': out += F("&#39;"); break;
+            default:   out += c; break;
+        }
+    }
+    return out;
+}
+
 static String buildHtmlForm() {
     String html;
     html.reserve(2800);
@@ -27,27 +44,26 @@ static String buildHtmlForm() {
               "<form method='POST' action='/save'>"
               "<div class='section'><h3>SIM / Datos moviles</h3>"
               "<label>APN</label><input name='apn' value='");
-    html += config.apn.length() > 0 ? config.apn : String(getCellularResolvedApn());
+    html += htmlEscapeAttr(config.apn.length() > 0 ? config.apn : String(getCellularResolvedApn()));
     html += F("'><label>Usuario APN</label><input name='apn_user' value='");
-    html += config.apn_user;
+    html += htmlEscapeAttr(config.apn_user);
     html += F("'><label>Clave APN</label><input name='apn_pass' type='password' value=''>"
               "</div><div class='section'><h3>WiFi (Opcional)</h3>"
               "<label>SSID WiFi</label><input name='wifi_ssid' value='");
-    html += config.wifi_ssid;
+    html += htmlEscapeAttr(config.wifi_ssid);
     html += F("'><label>Clave WiFi</label><input name='wifi_pass' type='password' value=''>"
               "</div><div class='section'><h3>Servidor MQTT 5.0</h3>"
               "<label>Broker (IP o dominio)</label><input name='mqtt_broker' value='");
-    html += config.mqtt_broker;
+    html += htmlEscapeAttr(config.mqtt_broker);
     html += F("' required><label>Puerto</label><input name='mqtt_port' type='number' value='");
     html += String(config.mqtt_port > 0 ? config.mqtt_port : 8883);
     html += F("'><label>Usuario MQTT</label><input name='mqtt_user' value='");
-    html += config.mqtt_user;
+    html += isAccountBound() ? F("") : htmlEscapeAttr(config.mqtt_user);
     html += F("'><label>Clave MQTT</label><input name='mqtt_pass' type='password' value=''>"
-              "<label>Bind Token</label><input name='bind_token' value='");
-    html += config.bind_token;
-    html += F("'></div><div class='section'><h3>Tanque e Identificacion</h3>"
+              "<label>Bind Token</label><input name='bind_token' value=''>"
+              "</div><div class='section'><h3>Tanque e Identificacion</h3>"
               "<label>ID del dispositivo</label><input name='device_id' value='");
-    html += config.device_id;
+    html += htmlEscapeAttr(config.device_id);
     html += F("' required><label>Radio del tanque (cm)</label><input name='tank_r' type='number' step='0.1' value='");
     html += String(config.tank_radius_cm, 1);
     html += F("'><label>Largo del tanque (cm)</label><input name='tank_l' type='number' step='0.1' value='");
@@ -69,8 +85,8 @@ static void sendDeviceMetadataJson(AsyncWebServerRequest* req) {
     doc["deviceid"]              = config.device_id;
     doc["device_id"]             = config.device_id;
     doc["chipid"]                = config.device_id;
-    doc["apikey"]                = config.device_key;
-    doc["device_key"]            = config.device_key;
+    doc["apikey"]                = isAccountBound() ? "" : config.device_key;
+    doc["device_key"]            = isAccountBound() ? "" : config.device_key;
     doc["device_family"]         = "glp_pressure";
     doc["device_code"]           = 4;
     doc["device_type"]           = "GLP-Sensor";

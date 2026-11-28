@@ -122,6 +122,10 @@ void connectMQTT() {
     if (!hasValidBrokerCredentials()) {
         return;
     }
+    if (WiFi.status() != WL_CONNECTED && config.mqtt_port != 1883) {
+        Serial.println("[MQTT] Fail-closed: bloqueado fallback celular TCP en claro cuando mqtt_port requiere TLS (!= 1883).");
+        return;
+    }
     // Re-enlazar el cliente activo (WiFiClient <-> TinyGsmClientBridge) en cada failover
     mqtt.begin(glp::infra::getActiveNetworkClient(), config.mqtt_broker.c_str(), config.mqtt_port);
     Serial.printf("[MQTT] Connecting to %s:%d as %s...\n",

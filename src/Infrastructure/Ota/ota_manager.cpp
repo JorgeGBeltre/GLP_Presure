@@ -22,15 +22,14 @@ void initOTA() {
     // begin() is called inside mqtt.onConnect() — this is the required pattern
     ota.begin(mqtt, config.device_id, "1.0.0");
 
-    // HMAC-SHA256 signature verification
+    // HMAC-SHA256 signature verification (fail-closed)
     if (config.ota_hmac_key.length() > 0) {
         ota.setSecurityKey(config.ota_hmac_key.c_str());
-        ota.requireSignature(true);
         Serial.println("[OTA] HMAC-SHA256 signature verification ENABLED.");
     } else {
-        ota.requireSignature(false);
-        Serial.println("[OTA] WARNING: no HMAC key — signature verification DISABLED.");
+        Serial.println("[OTA] WARNING: no HMAC key provisioned yet; unsigned OTA updates will be rejected.");
     }
+    ota.requireSignature(true);
 
     ota.onProgress([](int pct, const String& ver) {
         g_otaInProgress = true;

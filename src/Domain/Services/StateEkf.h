@@ -62,27 +62,31 @@ public:
         p11_ += qT_;
 
         // 2. Medición lineal de nivel: H = [1, 0], hx = xH_
-        if (hValid) {
+        if (hValid && std::isfinite(hMeas)) {
             scalarUpdate(1.0f, 0.0f, xH_, hMeas, rH_);
         }
 
         // 3. Medición lineal de temperatura Pt1000: H = [0, 1], hx = xT_
-        if (tValid) {
+        if (tValid && std::isfinite(tMeas)) {
             scalarUpdate(0.0f, 1.0f, xT_, tMeas, rT_);
         }
 
         // 4. Medición NO-LINEAL de presión de vapor: H = [0, dP/dT], hx = pSatBar
-        if (pValid && dP_dT > 1e-4f) {
+        if (pValid && std::isfinite(pMeasBar) && std::isfinite(pSatBar) && std::isfinite(dP_dT) && dP_dT > 1e-4f) {
             const float y = pMeasBar - pSatBar;
             const float S = dP_dT * (p01_ * 0.0f + p11_ * dP_dT) + rP_;
             // Compuerta de innovación (Mahalanobis / gating 3-sigma: chi2 1-GL 99.7%)
-            const bool passGate = !gateOutliers || (S > 0.0f && (y * y / S) <= 9.0f);
+            const bool passGate = !gateOutliers || (std::isfinite(S) && S > 0.0f && (y * y / S) <= 9.0f);
             if (passGate) {
                 scalarUpdate(0.0f, dP_dT, pSatBar, pMeasBar, rP_);
             }
         }
 
         // Suelo de varianza numérica para estabilidad float
+        if (!std::isfinite(xH_) || !std::isfinite(xT_) || !std::isfinite(p00_) || !std::isfinite(p11_) || !std::isfinite(p01_)) {
+            reset();
+            return;
+        }
         p00_ = std::max(p00_, 1e-6f);
         p11_ = std::max(p11_, 1e-6f);
     }
@@ -96,10 +100,14 @@ public:
                 float tFromP, bool tFromPValid) {
         p00_ += qH_;
         p11_ += qT_;
-        if (hValid)      scalarUpdate(1.0f, 0.0f, xH_, hMeas,  rH_);
-        if (tValid)      scalarUpdate(0.0f, 1.0f, xT_, tMeas,  rT_);
-        if (tFromPValid) scalarUpdate(0.0f, 1.0f, xT_, tFromP, rP_);
+        if (hValid && std::isfinite(hMeas))           scalarUpdate(1.0f, 0.0f, xH_, hMeas,  rH_);
+        if (tValid && std::isfinite(tMeas))           scalarUpdate(0.0f, 1.0f, xT_, tMeas,  rT_);
+        if (tFromPValid && std::isfinite(tFromP))     scalarUpdate(0.0f, 1.0f, xT_, tFromP, rP_);
 
+        if (!std::isfinite(xH_) || !std::isfinite(xT_) || !std::isfinite(p00_) || !std::isfinite(p11_) || !std::isfinite(p01_)) {
+            reset();
+            return;
+        }
         p00_ = std::max(p00_, 1e-6f);
         p11_ = std::max(p11_, 1e-6f);
     }
