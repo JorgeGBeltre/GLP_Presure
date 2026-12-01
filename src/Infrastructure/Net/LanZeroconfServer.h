@@ -22,21 +22,27 @@ public:
                       uint16_t port = 8081);
 
     void setUnlinkCallback(std::function<void()> cb) { unlinkCb_ = std::move(cb); }
+    void setConfigReloadCallback(std::function<void()> cb) { configReloadCb_ = std::move(cb); }
 
     void loop(bool wifiConnected);
     void notifyMdnsStateChange();
 
 private:
+    static constexpr size_t kSeenIvRingSize = 32;
+
     void startServer();
     void stopServer();
     void registerEndpoint(const char* uri);
     void handleUdpDiscovery();
     void dispatchZeroconf(const char* uri, const String& rawBody, char* respBuf, size_t respBufSize);
+    bool hasSeenRawIv(const uint8_t iv[16]) const;
+    void recordRawIv(const uint8_t iv[16]);
 
     domain::IIndicator& indicator_;
     domain::IConfigRepository& configRepo_;
     uint16_t port_;
     std::function<void()> unlinkCb_;
+    std::function<void()> configReloadCb_;
 
     WebServer server_;
     WiFiUDP udp_;
@@ -44,6 +50,9 @@ private:
     bool udpRunning_ = false;
     bool otaUnlocked_ = false;
     uint32_t sequence_ = 1;
+    uint8_t seenRawIvs_[kSeenIvRingSize][16] = {};
+    size_t seenRawIvCount_ = 0;
+    size_t seenRawIvWriteIdx_ = 0;
 };
 
 } // namespace glp::infra

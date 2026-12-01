@@ -20,7 +20,10 @@ bool otaInProgress() { return g_otaInProgress; }
 
 void initOTA() {
     // begin() is called inside mqtt.onConnect() — this is the required pattern
-    ota.begin(mqtt, config.device_id, "1.0.0");
+    ota.begin(mqtt, config.device_id, GLP_FIRMWARE_VERSION);
+#ifdef MQTTOTAV5_HAS_V106_FEATURES
+    ota.setExpectedModel("VESIS-GLP-S3|MQTT-PressureLevelSensor|glp_pressure|pressure-level-sensor-v1");
+#endif
 
     // HMAC-SHA256 signature verification (fail-closed)
     if (config.ota_hmac_key.length() > 0) {

@@ -132,14 +132,33 @@ void setup() {
     g_lanServer.setUnlinkCallback([]() {
         g_pendingFactoryUnlink = true;
     });
+    g_lanServer.setConfigReloadCallback([]() {
+        g_configService.load();
+        g_indicator.setSledOnline(g_configService.config().sledOnline);
+        if (g_telemetry) {
+            g_telemetry->resetFilters();
+        }
+    });
 
     bool provisioned = g_configService.load();
     g_indicator.setSledOnline(g_configService.config().sledOnline);
 
-    bool forceReprovision = (digitalRead(board::BOOT_BTN_PIN) == LOW);
+    bool forceReprovision = false;
+    if (digitalRead(board::BOOT_BTN_PIN) == LOW) {
+        unsigned long holdStart = millis();
+        forceReprovision = true;
+        while ((millis() - holdStart) < 5000UL) {
+            infra::EspSystemControl::heartbeat();
+            if (digitalRead(board::BOOT_BTN_PIN) != LOW) {
+                forceReprovision = false;
+                break;
+            }
+            delay(25);
+        }
+    }
     if (!provisioned || !g_configService.isProvisioned() || forceReprovision) {
         if (forceReprovision) {
-            Serial.println("[BOOT] Botón BOOT presionado -> iniciando Quick Pairing...");
+            Serial.println("[BOOT] Botón BOOT sostenido 5s -> iniciando Quick Pairing...");
             resetConfig();
         }
         runPairingWorkflow(true);
@@ -154,6 +173,20 @@ void setup() {
                             ? g_configService.config().deviceId
                             : g_deviceRepo.identity().chipId;
     app::MqttTopics topics = app::MqttTopics::forDevice(devId);
+    const std::string configTopic = topics.config;
+
+    g_transport.onMessage([configTopic](const std::string& topic, const std::string& payload) {
+        if (topic == configTopic) {
+            if (auto upd = infra::RemoteConfigParser::parse(payload)) {
+                if (g_configService.applyRemoteUpdate(*upd)) {
+                    Serial.println("[MQTT] Configuración remota GLP aplicada y persistida.");
+                    if (g_telemetry) {
+                        g_telemetry->resetFilters();
+                    }
+                }
+            }
+        }
+    });
 
     static app::TelemetryService telemetry{
         g_sensors, g_gps, g_tilt, g_connectivity, g_ota,
