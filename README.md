@@ -30,6 +30,7 @@ Firmware for **remote measurement of Liquefied Petroleum Gas (LPG)** in horizont
 - [LED Indicators](#led-indicators)
 - [Installation & Build](#installation--build)
 - [Project Structure](#project-structure)
+- [Backend Implementation & Broker Compatibility](#backend-implementation--broker-compatibility)
 - [License](#license)
 - [Contact](#contact)
 - [Support](#support)
@@ -658,6 +659,17 @@ GLP_Presure/
 │   └── Presentation/main.cpp # Setup & loop (Composition root / DI)
 └── tests/                    # Host GoogleTest suite & unit test doubles
 ```
+
+---
+
+## Backend Implementation & Broker Compatibility
+
+To ingest 2D EKF telemetry (`glp/telemetria/{device_id}`), calibrate tank geometry remotely, monitor seismic/tamper alarms, and dispatch signed `MQTTOTAv5` updates, deploy an MQTT 5.0 compliant broker or the unified full-stack VESIS IoT Platform:
+
+- **[IoT.Api — Unified Backend & Embedded MQTT 5.0 Broker](https://github.com/JorgeGBeltre/IoT.Api)**: .NET 8 Clean Architecture backend featuring an in-process MQTT 3.1.1 / 5.0 broker (`:1883` / `:8883` TLS), native `GlpPressureProfile` (`liters_15c`, mass, autonomy prediction, `security_guard`, cellular LBS metadata), per-device `ApiKey` ACLs, cryptographic `unlink_proof`, and `HMAC-SHA256` chunked OTA (`ota/{device_id}`).
+- **[IoT.Front — Web Administration Console](https://github.com/JorgeGBeltre/IoT.Front)**: React 18 + TypeScript console with Web Bluetooth (`GLP-<DeviceID>`) / SoftAP / LAN onboarding, EKF tank analytics, PostGIS maps, and OTA campaigns.
+- **[IoT.App — Cross-Platform Mobile App](https://github.com/JorgeGBeltre/IoT.App)**: Flutter 3 (`Android` / `iOS`) app supporting 2-stage Quick Pairing (`BLE GATT` + `ESP-Touch SmartConfig` + `GLP-CONFIG-<DeviceID>` SoftAP), `AES-128-CBC` local LAN `/zeroconf/*` diagnostics, and live SignalR tank cards.
+- **Standard MQTT 5.0 Brokers**: [Mosquitto](https://mosquitto.org/) 2.0+, [EMQX](https://www.emqx.com/) 5.0+, [HiveMQ Cloud](https://www.hivemq.com/), [AWS IoT Core](https://aws.amazon.com/iot-core/), and [Ruben890/Mqtt-Broker](https://github.com/Ruben890/Mqtt-Broker).
 
 ---
 
