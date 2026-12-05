@@ -73,7 +73,7 @@ Firmware for **remote measurement of Liquefied Petroleum Gas (LPG)** in horizont
 | **Family Identity & Dynamic `credential_mode`** | Advertises 7-byte VESIS BLE Manufacturer Data (`0xFFFF` `'V','S'`, `device_code = 0x04`) and exposes `device_family = "glp_pressure"` with dynamic `credential_mode` (`"apn"` vs `"adopt_only"` when pre-pairing SIM7600 probe resolves carrier APN or Wi-Fi is active while unbound) for 1-tap account adoption |
 | **Account Binding & Cryptographic Unlink (`account_bound`)** | Persists `acct_bound` in NVS to preserve credentials across Wi-Fi/4G outages, while verified unlinking (`devices/{device_id}/unlink/command` + `unlink/ack`, MQTT 5.0 `0x87` `ACCOUNT_UNLINKED:<proof>`, or `POST /zeroconf/unlink` validated via constant-time `SHA256(deviceKey + ":UNLINK:" + deviceId)[0..31]`) resets into Quick Pairing |
 | **Firmware Stability & Resilience Hardening** | `RTC_NOINIT_ATTR` boot/reboot diagnostics (`boot_count`, `unexpected_reboots`, `wdt_offences`, `reset_reason`) + 2-stage `esp_timer` loop watchdog (`EspSystemControl`), non-blocking `FirmwareController` exponential reconnect backoff (`2 s` → `60 s` + jitter) keeping the 2D EKF and GPS sampling live while offline, dynamic `ESP32_MQTTv5::begin(getActiveNetworkClient(), ...)` socket re-binding across Wi-Fi ↔ `SIM7600` failover, `12`-slot bounded store-and-forward queue (`<= 2560` B, drained `<= 2` frames/tick) for critical anomaly/tamper/seismic/jamming snapshots, `SIM7600` unresponsive-modem auto-recovery (`300 s` cooldown, suppressed during OTA), and `+15 m` `tamper_moved` exit hysteresis (`>= 50 m` set / `< 35 m` clear) |
-| **Native MQTT 5.0 + Secure OTA** | Powered by `ESP32_MQTTv5` (`v1.0.7`) and `MQTTOTAv5` (`v1.0.3`) with `WiFiClientSecure` (`ISRG Root X1` CA verification on `:8883`/`:8084` vs plain TCP only on `:1883`), strict packet/property bounds validation, periodic telemetry, status envelopes, remote configuration updates, and `HMAC-SHA256` verified multi-chunk OTA updates |
+| **Native MQTT 5.0 + Secure OTA** | Powered by `ESP32_MQTTv5` (`v1.0.10`) and `MQTTOTAv5` (`v1.0.6`) with `WiFiClientSecure` (`ISRG Root X1` CA verification on `:8883`/`:8084` vs plain TCP only on `:1883`), strict packet/property bounds validation, periodic telemetry, status envelopes, remote configuration updates, and `HMAC-SHA256` verified multi-chunk OTA updates |
 
 ---
 
@@ -622,8 +622,8 @@ build_flags   = -std=gnu++17 -DBOARD_HAS_PSRAM -DTINY_GSM_MODEM_SIM7600 -I src
 ```
 
 **Dependencies** (`lib_deps`): `TinyGSM`, `TinyGPSPlus`,
-[`ESP32_MQTTv5`](https://github.com/JorgeGBeltre/ESP32_MQTTv5) (`v1.0.7`),
-[`MQTTOTAv5`](https://github.com/JorgeGBeltre/MQTTOTAv5) (`v1.0.3`), `ArduinoJson`,
+[`ESP32_MQTTv5`](https://github.com/JorgeGBeltre/ESP32_MQTTv5) (`v1.0.10`),
+[`MQTTOTAv5`](https://github.com/JorgeGBeltre/MQTTOTAv5) (`v1.0.6`), `ArduinoJson`,
 `NimBLE-Arduino`, `ESPAsyncWebServer`, `AsyncTCP`.
 
 ### Host tests (Domain + Application)
