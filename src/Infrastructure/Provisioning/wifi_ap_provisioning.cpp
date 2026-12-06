@@ -154,8 +154,24 @@ static void handleProvisioningJsonBody(AsyncWebServerRequest* req, uint8_t* data
     }
 
     const bool alreadyBound = isAccountBound();
-    if (alreadyBound && hasBrokerBundle) {
-        AsyncWebServerResponse* res = req->beginResponse(403, "application/json", "{\"error\":403,\"msg\":\"already_bound\"}");
+    String candidateBroker = doc["serverName"] | (doc["mqtt_broker"] | (doc["server"] | (doc["broker"] | "")));
+    candidateBroker.trim();
+    String candidateUser = doc["mqtt_user"] | (doc["account"] | (doc["apikey"] | ""));
+    candidateUser.trim();
+    String candidateDeviceKey = doc["devicekey"] | (doc["device_key"] | "");
+    candidateDeviceKey.trim();
+    String candidateBindToken = doc["bind_token"] | (doc["token"] | "");
+    candidateBindToken.trim();
+
+    const bool ownerAuthorized = !alreadyBound ||
+                                 verifyOwnerRebindProof(candidateDeviceKey.c_str(), candidateBindToken.c_str());
+
+    if (alreadyBound && !ownerAuthorized &&
+        ((candidateBroker.length() > 0 && !candidateBroker.equalsIgnoreCase(config.mqtt_broker)) ||
+         (candidateUser.length() > 0 && candidateUser != config.mqtt_user))) {
+        AsyncWebServerResponse* res = req->beginResponse(
+            409, "application/json",
+            "{\"error\":409,\"status\":\"ERROR:ACCOUNT_BOUND\",\"reason\":\"account_bound_hold_10s_reset\"}");
         res->addHeader("Connection", "close");
         req->send(res);
         return;
@@ -174,26 +190,20 @@ static void handleProvisioningJsonBody(AsyncWebServerRequest* req, uint8_t* data
     if (doc.containsKey("apn_user")) config.apn_user = doc["apn_user"].as<String>();
     if (doc.containsKey("apn_pass")) config.apn_pass = doc["apn_pass"].as<String>();
 
-    if (!alreadyBound) {
-        if (doc.containsKey("serverName") && doc["serverName"].as<String>().length() > 0) config.mqtt_broker = doc["serverName"].as<String>();
-        else if (doc.containsKey("mqtt_broker") && doc["mqtt_broker"].as<String>().length() > 0) config.mqtt_broker = doc["mqtt_broker"].as<String>();
-        else if (doc.containsKey("server") && doc["server"].as<String>().length() > 0) config.mqtt_broker = doc["server"].as<String>();
-        else if (doc.containsKey("broker") && doc["broker"].as<String>().length() > 0) config.mqtt_broker = doc["broker"].as<String>();
+    if (ownerAuthorized) {
+        if (candidateBroker.length() > 0) config.mqtt_broker = candidateBroker;
 
         if (doc.containsKey("port")) config.mqtt_port = doc["port"].as<int>();
         else if (doc.containsKey("mqtt_port")) config.mqtt_port = doc["mqtt_port"].as<int>();
 
-        if (doc.containsKey("mqtt_user")) config.mqtt_user = doc["mqtt_user"].as<String>();
-        else if (doc.containsKey("account")) config.mqtt_user = doc["account"].as<String>();
-        else if (doc.containsKey("apikey")) config.mqtt_user = doc["apikey"].as<String>();
+        if (candidateUser.length() > 0) config.mqtt_user = candidateUser;
 
         if (doc.containsKey("mqtt_pass")) config.mqtt_pass = doc["mqtt_pass"].as<String>();
-        if (doc.containsKey("device_id") && doc["device_id"].as<String>().length() > 0) config.device_id = doc["device_id"].as<String>();
-        if (doc.containsKey("devicekey") && doc["devicekey"].as<String>().length() >= 8) config.device_key = doc["devicekey"].as<String>();
-        else if (doc.containsKey("device_key") && doc["device_key"].as<String>().length() >= 8) config.device_key = doc["device_key"].as<String>();
-
-        if (doc.containsKey("bind_token")) config.bind_token = doc["bind_token"].as<String>();
-        else if (doc.containsKey("token")) config.bind_token = doc["token"].as<String>();
+        if (!alreadyBound) {
+            if (doc.containsKey("device_id") && doc["device_id"].as<String>().length() > 0) config.device_id = doc["device_id"].as<String>();
+            if (candidateDeviceKey.length() >= 8) config.device_key = candidateDeviceKey;
+        }
+        if (candidateBindToken.length() > 0) config.bind_token = candidateBindToken;
         if (doc.containsKey("ota_hmac_key")) config.ota_hmac_key = doc["ota_hmac_key"].as<String>();
     }
 
@@ -220,10 +230,6 @@ static void handleProvisioningJsonBody(AsyncWebServerRequest* req, uint8_t* data
         String sl = doc["sledOnline"].as<String>();
         sl.toLowerCase();
         config.sled_online = (sl != "off" && sl != "0" && sl != "false");
-    }
-
-    if ((alreadyBound || hasBrokerBundle) && config.mqtt_port == 1883) {
-        config.mqtt_port = 8883;
     }
 
     if (hasBrokerBundle) {
@@ -293,23 +299,22 @@ bool runWiFiAPProvisioning(unsigned long timeoutMs,
             return req->hasParam(name, true) ? req->getParam(name, true)->value() : "";
         };
         const bool alreadyBound = isAccountBound();
+        const bool ownerAuthorized = !alreadyBound ||
+                                     verifyOwnerRebindProof(get("mqtt_user").c_str(), get("bind_token").c_str());
         if (get("apn").length() > 0)          config.apn          = get("apn");
         if (req->hasParam("apn_user", true))  config.apn_user     = get("apn_user");
         if (get("apn_pass").length() > 0)     config.apn_pass     = get("apn_pass");
         if (get("wifi_ssid").length() > 0)    config.wifi_ssid    = get("wifi_ssid");
         if (get("wifi_pass").length() > 0)    config.wifi_pass    = get("wifi_pass");
-        if (!alreadyBound) {
+        if (ownerAuthorized) {
             if (get("mqtt_broker").length() > 0)  { config.mqtt_broker = get("mqtt_broker"); config.account_bound = true; }
             int p = get("mqtt_port").toInt();
-            if (p > 0 && p <= 65535 && (!config.account_bound || p != 1883)) config.mqtt_port = p;
+            if (p > 0 && p <= 65535) config.mqtt_port = p;
             if (get("mqtt_user").length() > 0)    config.mqtt_user    = get("mqtt_user");
             if (get("mqtt_pass").length() > 0)    config.mqtt_pass    = get("mqtt_pass");
             if (get("bind_token").length() > 0)   { config.bind_token = get("bind_token"); config.account_bound = true; }
-            if (get("device_id").length() > 0)    config.device_id    = get("device_id");
+            if (!alreadyBound && get("device_id").length() > 0) config.device_id = get("device_id");
             if (get("ota_hmac").length() > 0)     config.ota_hmac_key = get("ota_hmac");
-        }
-        if ((alreadyBound || config.account_bound) && config.mqtt_port == 1883) {
-            config.mqtt_port = 8883;
         }
         float r = get("tank_r").toFloat();
         if (std::isfinite(r) && r >= 5.0f && r <= 500.0f) {

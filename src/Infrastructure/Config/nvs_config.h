@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 
-constexpr const char* GLP_FIRMWARE_VERSION = "v1.0.1";
+constexpr const char* GLP_FIRMWARE_VERSION = "v1.0.2";
 
 struct AppConfig {
     String apn;
@@ -45,6 +45,7 @@ bool hasValidCellularCredentials();
 bool hasValidBrokerCredentials();
 void computeUnlinkProofHex(const char* deviceKey, const char* chipId, char outHex[33]);
 bool verifyUnlinkProof(const char* deviceKey, const char* chipId, const char* providedHex);
+bool verifyOwnerRebindProof(const char* candidateDeviceKey, const char* candidateBindToken);
 const char* resolveDeviceConfigState(bool wifiConnected, bool cellularConnected, bool mqttConnected);
 const char* resolveDeviceCredentialMode(bool wifiConnected);
 

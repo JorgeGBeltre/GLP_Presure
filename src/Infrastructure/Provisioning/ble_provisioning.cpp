@@ -1,5 +1,7 @@
 #include "Infrastructure/Provisioning/ble_provisioning.h"
+#include "Infrastructure/Config/BoardConfig.h"
 #include "Infrastructure/Config/nvs_config.h"
+#include "Infrastructure/System/EspSystemControl.h"
 #include <NimBLEDevice.h>
 #include <ArduinoJson.h>
 #include <WiFi.h>
@@ -27,9 +29,28 @@
 #define CHAR_SAVE_UUID        "aaaaaaaa-bbbb-cccc-dddd-000000000099"
 
 static volatile bool _configSaved = false;
+static volatile bool _accountBoundRebindRejected = false;
 static volatile bool _bleStopping = false;
 static std::string _rxFrameBuffer;
 static unsigned long _lastRxChunkMs = 0;
+
+static void executePhysicalFactoryResetAndReboot(uint8_t buttonPin) {
+    Serial.println("\n[RESET] Restablecimiento físico de fábrica GLP detectado -> borrando credenciales y reiniciando en Quick Pairing...");
+    resetConfig();
+    pinMode(glp::board::LED_PIN, OUTPUT);
+    for (int i = 0; i < 10; ++i) {
+        digitalWrite(glp::board::LED_PIN, (i % 2 == 0) ? HIGH : LOW);
+        delay(80);
+    }
+    while (digitalRead(buttonPin) == LOW) {
+        delay(25);
+    }
+    WiFi.mode(WIFI_STA);
+    WiFi.disconnect(true, true);
+    delay(100);
+    glp::infra::EspSystemControl::markGracefulReboot();
+    ESP.restart();
+}
 
 static uint8_t computeAdvStateByte() {
     const bool wifiConn = (WiFi.status() == WL_CONNECTED);
@@ -178,62 +199,68 @@ static bool parseJsonCredentials(const std::string& raw) {
 
     const bool wasBound = isAccountBound();
     bool hasBrokerBundle = false;
-    if (!wasBound) {
-        if (doc.containsKey("mqtt_broker") && doc["mqtt_broker"].as<String>().length() > 0) {
-            config.mqtt_broker = doc["mqtt_broker"].as<String>();
-            hasBrokerBundle = true;
-        } else if (doc.containsKey("broker") && doc["broker"].as<String>().length() > 0) {
-            config.mqtt_broker = doc["broker"].as<String>();
-            hasBrokerBundle = true;
-        } else if (doc.containsKey("server") && doc["server"].as<String>().length() > 0) {
-            config.mqtt_broker = doc["server"].as<String>();
-            hasBrokerBundle = true;
-        } else if (doc.containsKey("serverName") && doc["serverName"].as<String>().length() > 0) {
-            config.mqtt_broker = doc["serverName"].as<String>();
+
+    String candidateBroker = doc["mqtt_broker"] | (doc["broker"] | (doc["server"] | (doc["serverName"] | "")));
+    candidateBroker.trim();
+    String candidateUser = doc["account"] | (doc["user"] | (doc["mqtt_user"] | (doc["api_key"] | "")));
+    candidateUser.trim();
+    String candidateDeviceKey = doc["device_key"] | (doc["devicekey"] | "");
+    candidateDeviceKey.trim();
+    if (doc.containsKey("apikey")) {
+        String ak = doc["apikey"].as<String>();
+        ak.trim();
+        if ((ak.startsWith("iotk_") || ak.startsWith("dvk_")) && candidateUser.length() == 0) {
+            candidateUser = ak;
+        } else if (candidateDeviceKey.length() == 0) {
+            candidateDeviceKey = ak;
+        }
+    }
+    String candidateBindToken = doc["bind_token"] | (doc["token"] | "");
+    candidateBindToken.trim();
+
+    const bool ownerAuthorized = !wasBound ||
+                                 verifyOwnerRebindProof(candidateDeviceKey.c_str(), candidateBindToken.c_str());
+
+    if (wasBound && !ownerAuthorized &&
+        ((candidateBroker.length() > 0 && !candidateBroker.equalsIgnoreCase(config.mqtt_broker)) ||
+         (candidateUser.length() > 0 && candidateUser != config.mqtt_user))) {
+        config = prevConfig;
+        _accountBoundRebindRejected = true;
+        Serial.println("[BLE] Rechazada re-vinculación GLP sin prueba criptográfica de propietario.");
+        return false;
+    }
+
+    if (ownerAuthorized) {
+        if (candidateBroker.length() > 0) {
+            config.mqtt_broker = candidateBroker;
             hasBrokerBundle = true;
         }
 
         if (doc.containsKey("mqtt_port")) config.mqtt_port = doc["mqtt_port"].as<int>();
         else if (doc.containsKey("port")) config.mqtt_port = doc["port"].as<int>();
 
-        if (doc.containsKey("account")) { config.mqtt_user = doc["account"].as<String>(); hasBrokerBundle = true; }
-        else if (doc.containsKey("user")) { config.mqtt_user = doc["user"].as<String>(); hasBrokerBundle = true; }
-        else if (doc.containsKey("mqtt_user")) { config.mqtt_user = doc["mqtt_user"].as<String>(); hasBrokerBundle = true; }
-        else if (doc.containsKey("api_key")) { config.mqtt_user = doc["api_key"].as<String>(); hasBrokerBundle = true; }
+        if (candidateUser.length() > 0) {
+            config.mqtt_user = candidateUser;
+            hasBrokerBundle = true;
+        }
 
         if (doc.containsKey("mqtt_pass")) config.mqtt_pass = doc["mqtt_pass"].as<String>();
         else if (doc.containsKey("pass_mqtt")) config.mqtt_pass = doc["pass_mqtt"].as<String>();
 
-        if (doc.containsKey("device_id") && doc["device_id"].as<String>().length() > 0) config.device_id = doc["device_id"].as<String>();
-        else if (doc.containsKey("id") && doc["id"].as<String>().length() > 0) config.device_id = doc["id"].as<String>();
-        else if (doc.containsKey("deviceid") && doc["deviceid"].as<String>().length() > 0) config.device_id = doc["deviceid"].as<String>();
+        if (!wasBound) {
+            if (doc.containsKey("device_id") && doc["device_id"].as<String>().length() > 0) config.device_id = doc["device_id"].as<String>();
+            else if (doc.containsKey("id") && doc["id"].as<String>().length() > 0) config.device_id = doc["id"].as<String>();
+            else if (doc.containsKey("deviceid") && doc["deviceid"].as<String>().length() > 0) config.device_id = doc["deviceid"].as<String>();
+            if (candidateDeviceKey.length() >= 8) config.device_key = candidateDeviceKey;
+        }
 
-        if (doc.containsKey("device_key") && doc["device_key"].as<String>().length() >= 8) config.device_key = doc["device_key"].as<String>();
-        else if (doc.containsKey("devicekey") && doc["devicekey"].as<String>().length() >= 8) config.device_key = doc["devicekey"].as<String>();
-        else if (doc.containsKey("apikey") && doc["apikey"].as<String>().length() >= 8) {
-            if (config.mqtt_user.length() == 0) config.mqtt_user = doc["apikey"].as<String>();
+        if (candidateBindToken.length() > 0) {
+            config.bind_token = candidateBindToken;
             hasBrokerBundle = true;
         }
 
-        if (doc.containsKey("bind_token")) { config.bind_token = doc["bind_token"].as<String>(); hasBrokerBundle = true; }
-        else if (doc.containsKey("token")) { config.bind_token = doc["token"].as<String>(); hasBrokerBundle = true; }
-
         if (doc.containsKey("ota_hmac_key")) config.ota_hmac_key = doc["ota_hmac_key"].as<String>();
         else if (doc.containsKey("ota_key")) config.ota_hmac_key = doc["ota_key"].as<String>();
-    } else {
-        const bool attemptsRebind =
-            doc.containsKey("mqtt_broker") || doc.containsKey("broker") ||
-            doc.containsKey("server") || doc.containsKey("serverName") ||
-            doc.containsKey("account") || doc.containsKey("user") ||
-            doc.containsKey("mqtt_user") || doc.containsKey("api_key") ||
-            doc.containsKey("mqtt_pass") || doc.containsKey("pass_mqtt") ||
-            doc.containsKey("bind_token") || doc.containsKey("token") ||
-            doc.containsKey("ota_hmac_key") || doc.containsKey("ota_key");
-        if (attemptsRebind) {
-            config = prevConfig;
-            Serial.println("[BLE] Rechazada re-vinculación GLP: dispositivo ya vinculado a una cuenta.");
-            return false;
-        }
     }
 
     if (doc.containsKey("tank_radius_cm")) {
@@ -255,10 +282,6 @@ static bool parseJsonCredentials(const std::string& raw) {
         config.sled_online = (sl != "off" && sl != "0" && sl != "false");
     }
 
-    if ((wasBound || hasBrokerBundle) && config.mqtt_port == 1883) {
-        config.mqtt_port = 8883;
-    }
-
     if (hasBrokerBundle) {
         config.account_bound = true;
     }
@@ -277,14 +300,31 @@ static bool parseKeyValueFrame(const std::string& raw) {
 
     const bool wasBound = isAccountBound();
     const auto prevConfig = config;
-    const String existingKey = config.device_key;
-    String incomingKey;
     bool matched = false;
     bool hasBrokerBundle = false;
     std::string cur = raw;
     for (char& c : cur) {
         if (c == '&' || c == '\n' || c == '\r') c = ';';
     }
+
+    std::string candidateDevKey;
+    std::string candidateBindTok;
+    {
+        std::stringstream preScan(cur);
+        std::string preTok;
+        while (std::getline(preScan, preTok, ';')) {
+            size_t sep = preTok.find('=');
+            if (sep == std::string::npos) sep = preTok.find(':');
+            if (sep == std::string::npos) continue;
+            std::string pk = trim(preTok.substr(0, sep));
+            std::string pv = trim(preTok.substr(sep + 1));
+            for (char& ch : pk) ch = tolower((unsigned char)ch);
+            if (pk == "device_key" || pk == "devicekey" || pk == "apikey") candidateDevKey = pv;
+            else if (pk == "bind_token" || pk == "token") candidateBindTok = pv;
+        }
+    }
+    const bool ownerAuthorized = !wasBound ||
+                                 verifyOwnerRebindProof(candidateDevKey.c_str(), candidateBindTok.c_str());
 
     std::stringstream ss(cur);
     std::string token;
@@ -303,37 +343,6 @@ static bool parseKeyValueFrame(const std::string& raw) {
         else if (k == "apn_pass") { config.apn_pass = v.c_str(); matched = true; }
         else if ((k == "wifi_ssid" || k == "ssid") && !v.empty()) { config.wifi_ssid = v.c_str(); matched = true; }
         else if ((k == "wifi_pass" || k == "pass" || k == "password") && !v.empty()) { config.wifi_pass = v.c_str(); matched = true; }
-        else if ((k == "mqtt_broker" || k == "broker" || k == "server") && !v.empty()) {
-            if (wasBound) { config = prevConfig; return false; }
-            config.mqtt_broker = v.c_str(); matched = true; hasBrokerBundle = true;
-        }
-        else if (k == "mqtt_port" || k == "port") {
-            int p = atoi(v.c_str());
-            if (p > 0 && p <= 65535 && (!wasBound || p != 1883)) { config.mqtt_port = p; matched = true; }
-        }
-        else if ((k == "account" || k == "user" || k == "mqtt_user" || k == "api_key") && !v.empty()) {
-            if (wasBound) { config = prevConfig; return false; }
-            config.mqtt_user = v.c_str(); matched = true; hasBrokerBundle = true;
-        }
-        else if (k == "mqtt_pass" || k == "pass_mqtt") {
-            if (wasBound) { config = prevConfig; return false; }
-            config.mqtt_pass = v.c_str(); matched = true;
-        }
-        else if ((k == "device_id" || k == "id" || k == "deviceid") && !v.empty()) {
-            if (!wasBound) { config.device_id = v.c_str(); matched = true; }
-        }
-        else if ((k == "device_key" || k == "devicekey" || k == "apikey") && v.size() >= 8) {
-            if (wasBound) { config = prevConfig; return false; }
-            incomingKey = v.c_str(); config.device_key = v.c_str(); matched = true;
-        }
-        else if ((k == "bind_token" || k == "token") && !v.empty()) {
-            if (wasBound) { config = prevConfig; return false; }
-            config.bind_token = v.c_str(); matched = true; hasBrokerBundle = true;
-        }
-        else if (k == "ota_hmac_key" || k == "ota_key") {
-            if (wasBound && config.ota_hmac_key.length() > 0) { config = prevConfig; return false; }
-            config.ota_hmac_key = v.c_str(); matched = true;
-        }
         else if (k == "tank_radius_cm" || k == "radius") {
             float r = static_cast<float>(atof(v.c_str()));
             if (std::isfinite(r) && r >= 5.0f && r <= 500.0f) { config.tank_radius_cm = r; matched = true; }
@@ -342,10 +351,45 @@ static bool parseKeyValueFrame(const std::string& raw) {
             float l = static_cast<float>(atof(v.c_str()));
             if (std::isfinite(l) && l >= 10.0f && l <= 2000.0f) { config.tank_length_cm = l; matched = true; }
         }
-    }
-
-    if ((wasBound || hasBrokerBundle) && config.mqtt_port == 1883) {
-        config.mqtt_port = 8883;
+        else if (!ownerAuthorized) {
+            if ((k == "mqtt_broker" || k == "broker" || k == "server") && !v.empty() && !String(v.c_str()).equalsIgnoreCase(config.mqtt_broker)) {
+                config = prevConfig;
+                _accountBoundRebindRejected = true;
+                return false;
+            }
+            if ((k == "account" || k == "user" || k == "mqtt_user" || k == "api_key") && !v.empty() && String(v.c_str()) != config.mqtt_user) {
+                config = prevConfig;
+                _accountBoundRebindRejected = true;
+                return false;
+            }
+        }
+        else {
+            if ((k == "mqtt_broker" || k == "broker" || k == "server") && !v.empty()) {
+                config.mqtt_broker = v.c_str(); matched = true; hasBrokerBundle = true;
+            }
+            else if (k == "mqtt_port" || k == "port") {
+                int p = atoi(v.c_str());
+                if (p > 0 && p <= 65535) { config.mqtt_port = p; matched = true; }
+            }
+            else if ((k == "account" || k == "user" || k == "mqtt_user" || k == "api_key") && !v.empty()) {
+                config.mqtt_user = v.c_str(); matched = true; hasBrokerBundle = true;
+            }
+            else if (k == "mqtt_pass" || k == "pass_mqtt") {
+                config.mqtt_pass = v.c_str(); matched = true;
+            }
+            else if ((k == "device_id" || k == "id" || k == "deviceid") && !v.empty()) {
+                if (!wasBound) { config.device_id = v.c_str(); matched = true; }
+            }
+            else if ((k == "device_key" || k == "devicekey" || k == "apikey") && v.size() >= 8) {
+                if (!wasBound) { config.device_key = v.c_str(); matched = true; }
+            }
+            else if ((k == "bind_token" || k == "token") && !v.empty()) {
+                config.bind_token = v.c_str(); matched = true; hasBrokerBundle = true;
+            }
+            else if (k == "ota_hmac_key" || k == "ota_key") {
+                config.ota_hmac_key = v.c_str(); matched = true;
+            }
+        }
     }
 
     if (hasBrokerBundle) {
@@ -424,7 +468,7 @@ public:
         } else if (!val.empty()) {
             nextPort = atoi(val.c_str());
         }
-        if (nextPort > 0 && nextPort <= 65535 && (!isAccountBound() || nextPort != 1883)) {
+        if (nextPort > 0 && nextPort <= 65535 && !isAccountBound()) {
             *_target = nextPort;
         }
         c->setValue(String(*_target).c_str());
@@ -487,7 +531,14 @@ public:
     void onWrite(NimBLECharacteristic* c) override {
         std::string val = c->getValue();
         if (!val.empty() && val != "1" && val != "SAVE") {
+            _accountBoundRebindRejected = false;
             parseFrame(val);
+        }
+        if (_accountBoundRebindRejected) {
+            _accountBoundRebindRejected = false;
+            c->setValue("ERROR:ACCOUNT_BOUND");
+            c->notify();
+            return;
         }
         if (config.mqtt_broker.length() > 0 || config.mqtt_user.length() > 0 || config.bind_token.length() > 0) {
             config.account_bound = true;
@@ -535,10 +586,15 @@ public:
             _rxFrameBuffer.clear();
         }
 
+        _accountBoundRebindRejected = false;
         if (parseFrame(val)) {
             saveConfig();
             _configSaved = true;
             c->setValue("OK");
+            c->notify();
+        } else if (_accountBoundRebindRejected) {
+            _accountBoundRebindRejected = false;
+            c->setValue("{\"ack\":\"error\",\"status\":\"ERROR:ACCOUNT_BOUND\",\"reason\":\"account_bound_hold_10s_reset\"}");
             c->notify();
         } else {
             c->setValue("ERROR:INVALID_FRAME");
@@ -558,6 +614,7 @@ QuickPairingResult runQuickPairing(unsigned long timeoutMs,
     Serial.println("[PAIRING] - Pulsación corta:      Salir de modo emparejamiento");
     Serial.println("[PAIRING] =========================================================");
     _configSaved = false;
+    _accountBoundRebindRejected = false;
     _bleStopping = false;
     _rxFrameBuffer.clear();
 
@@ -689,15 +746,6 @@ QuickPairingResult runQuickPairing(unsigned long timeoutMs,
                   (unsigned)advFlags,
                   resolveDeviceCredentialMode(alreadyWifiConn));
 
-    if (button) {
-        unsigned long releaseWaitStart = millis();
-        while (digitalRead(button->getPin()) == LOW && (millis() - releaseWaitStart) < 3000) {
-            if (indicator) indicator->update();
-            delay(20);
-        }
-        button->init();
-    }
-
     auto cleanupRadios = [&]() {
         _bleStopping = true;
         if (smartConfigAllowed) {
@@ -716,6 +764,19 @@ QuickPairingResult runQuickPairing(unsigned long timeoutMs,
         delay(80);
         NimBLEDevice::deinit(true);
     };
+
+    if (button) {
+        unsigned long releaseWaitStart = millis();
+        while (digitalRead(button->getPin()) == LOW) {
+            if ((millis() - releaseWaitStart) >= glp::board::BUTTON_FACTORY_RESET_EXTRA_MS) {
+                cleanupRadios();
+                executePhysicalFactoryResetAndReboot(button->getPin());
+            }
+            if (indicator) indicator->update();
+            delay(20);
+        }
+        button->init();
+    }
 
     unsigned long start = millis();
     while ((millis() - start) < timeoutMs) {
@@ -746,6 +807,15 @@ QuickPairingResult runQuickPairing(unsigned long timeoutMs,
         if (button) {
             auto ev = button->update();
             if (ev == glp::domain::ButtonEvent::LongPress) {
+                unsigned long extraHoldStart = millis();
+                while (digitalRead(button->getPin()) == LOW) {
+                    if ((millis() - extraHoldStart) >= glp::board::BUTTON_FACTORY_RESET_EXTRA_MS) {
+                        cleanupRadios();
+                        executePhysicalFactoryResetAndReboot(button->getPin());
+                    }
+                    if (indicator) indicator->update();
+                    delay(20);
+                }
                 Serial.println("[PAIRING] 2ª pulsación larga (5s) -> Conmutando a SoftAP GLP-CONFIG-<ID>...");
                 cleanupRadios();
                 return QuickPairingResult::SwitchToSoftAp;

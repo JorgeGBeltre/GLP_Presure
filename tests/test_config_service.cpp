@@ -85,3 +85,16 @@ TEST(ConfigService, ApplyRemoteUpdateSetsPropaneFraction) {
     EXPECT_TRUE(svc.applyRemoteUpdate(update));
     EXPECT_FLOAT_EQ(svc.propaneFraction(), 0.7f);
 }
+
+TEST(ConfigService, ApplyRemoteUpdateAllowsLanPlaintextPort1883WhenAccountBound) {
+    FakeConfigRepository repo;
+    app::ConfigService svc{repo};
+    svc.mutableConfig().accountBound = true;
+    svc.mutableConfig().mqttPort = 8883;
+
+    app::RemoteConfigUpdate update;
+    update.mqttPort = 1883;
+
+    EXPECT_TRUE(svc.applyRemoteUpdate(update));
+    EXPECT_EQ(svc.config().mqttPort, 1883);
+}

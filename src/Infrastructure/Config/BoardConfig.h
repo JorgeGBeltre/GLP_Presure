@@ -15,6 +15,10 @@ namespace glp::board {
 // Estado / control
 constexpr uint8_t LED_PIN      = 48;  // LED RGB on-board del DevKitC-1 S3
 constexpr uint8_t BOOT_BTN_PIN = 0;   // botón BOOT (strapping, válido como entrada)
+constexpr unsigned long BUTTON_FACTORY_RESET_EXTRA_MS = 5000UL;
+constexpr uint8_t BUTTON_RAPID_RESET_CLICKS           = 5;
+constexpr unsigned long BUTTON_RAPID_RESET_GAP_MS     = 650UL;
+constexpr unsigned long BUTTON_RAPID_RESET_WINDOW_MS  = 3200UL;
 
 // SIM7600 — UART1
 constexpr uint8_t SIM_RX_PIN  = 17;

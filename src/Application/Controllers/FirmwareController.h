@@ -50,6 +50,7 @@ public:
           log_(log) {}
 
     void setup(bool forceProvisioning = false);
+    void notifyConfigReloaded();
     void tick();
     State state() const { return state_; }
 

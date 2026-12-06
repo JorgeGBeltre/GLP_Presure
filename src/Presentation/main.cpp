@@ -66,10 +66,38 @@ static volatile bool                       g_pendingFactoryUnlink = false;
 static void executeFactoryUnlinkToQuickPairing() {
     Serial.println("[UNLINK] Ejecutando borrado de credenciales de cuenta y reinicio en Quick Pairing...");
     resetConfig();
+    pinMode(board::LED_PIN, OUTPUT);
+    for (int i = 0; i < 8; ++i) {
+        digitalWrite(board::LED_PIN, (i % 2 == 0) ? HIGH : LOW);
+        delay(75);
+    }
+    while (digitalRead(board::BOOT_BTN_PIN) == LOW) {
+        infra::EspSystemControl::heartbeat();
+        delay(20);
+    }
+    WiFi.mode(WIFI_STA);
     WiFi.disconnect(true, true);
-    delay(250);
+    delay(200);
     infra::EspSystemControl::markGracefulReboot();
     ESP.restart();
+}
+
+static void reloadRuntimeConnectivity() {
+    loadConfig();
+    g_configService.load();
+    g_indicator.setSledOnline(g_configService.config().sledOnline);
+    if (g_telemetry) {
+        g_telemetry->resetFilters();
+    }
+    if (!g_configService.config().wifiSsid.empty() &&
+        (WiFi.status() != WL_CONNECTED ||
+         std::string(WiFi.SSID().c_str()) != g_configService.config().wifiSsid)) {
+        WiFi.disconnect(false, false);
+        delay(80);
+    }
+    if (g_controller) {
+        g_controller->notifyConfigReloaded();
+    }
 }
 
 // Flujo de emparejamiento de 2 etapas para GLP_Presure:
@@ -87,27 +115,31 @@ static void runPairingWorkflow(bool isInitialBoot) {
     );
 
     if (res == QuickPairingResult::Provisioned) {
-        Serial.println("[PAIRING] Credenciales recibidas en Quick Pairing. Reiniciando...");
-        delay(400);
-        infra::EspSystemControl::markGracefulReboot();
-        ESP.restart();
+        Serial.println("[PAIRING] Credenciales recibidas en Quick Pairing.");
+        infra::EspSystemControl::setWatchdogPaused(false);
+        if (!isInitialBoot) {
+            reloadRuntimeConnectivity();
+        }
         return;
     }
 
     if (res == QuickPairingResult::CancelledByButton) {
         Serial.println("[PAIRING] Emparejamiento cancelado por pulsación corta.");
         infra::EspSystemControl::setWatchdogPaused(false);
+        if (!isInitialBoot) {
+            reloadRuntimeConnectivity();
+        }
         return;
     }
 
     if (res == QuickPairingResult::SwitchToSoftAp || isInitialBoot) {
         Serial.println("[PAIRING] Entrando en Etapa 2: SoftAP GLP-CONFIG-<DeviceID>...");
-        if (g_apPortal.runInteractive(300000UL, g_indicator, g_button)) {
-            delay(400);
-            infra::EspSystemControl::markGracefulReboot();
-            ESP.restart();
-            return;
+        bool savedViaAp = g_apPortal.runInteractive(300000UL, g_indicator, g_button);
+        infra::EspSystemControl::setWatchdogPaused(false);
+        if (!isInitialBoot && savedViaAp) {
+            reloadRuntimeConnectivity();
         }
+        return;
     }
     infra::EspSystemControl::setWatchdogPaused(false);
 }
@@ -133,11 +165,7 @@ void setup() {
         g_pendingFactoryUnlink = true;
     });
     g_lanServer.setConfigReloadCallback([]() {
-        g_configService.load();
-        g_indicator.setSledOnline(g_configService.config().sledOnline);
-        if (g_telemetry) {
-            g_telemetry->resetFilters();
-        }
+        reloadRuntimeConnectivity();
     });
 
     bool provisioned = g_configService.load();
@@ -216,8 +244,29 @@ void loop() {
         return;
     }
 
+    static uint8_t s_rapidClickCount = 0;
+    static unsigned long s_firstRapidClickMs = 0;
+    static unsigned long s_lastRapidClickMs = 0;
+
     auto btnEv = g_button.update();
-    if (btnEv == domain::ButtonEvent::LongPress) {
+    if (btnEv == domain::ButtonEvent::ShortPress) {
+        const unsigned long clickNow = millis();
+        if (s_rapidClickCount > 0 &&
+            (clickNow - s_lastRapidClickMs) <= board::BUTTON_RAPID_RESET_GAP_MS &&
+            (clickNow - s_firstRapidClickMs) <= board::BUTTON_RAPID_RESET_WINDOW_MS) {
+            ++s_rapidClickCount;
+        } else {
+            s_rapidClickCount = 1;
+            s_firstRapidClickMs = clickNow;
+        }
+        s_lastRapidClickMs = clickNow;
+        if (s_rapidClickCount >= board::BUTTON_RAPID_RESET_CLICKS) {
+            s_rapidClickCount = 0;
+            Serial.println("[BTN] Secuencia rápida de 5 pulsaciones detectada -> Factory Reset");
+            executeFactoryUnlinkToQuickPairing();
+            return;
+        }
+    } else if (btnEv == domain::ButtonEvent::LongPress) {
         Serial.println("[BTN] Pulsación larga (5.0s) detectada -> Iniciando Quick Pairing...");
         runPairingWorkflow(false);
     }

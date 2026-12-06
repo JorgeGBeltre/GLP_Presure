@@ -10,7 +10,35 @@ void FirmwareController::setup(bool forceProvisioning) {
     state_ = forceProvisioning ? State::Provisioning : State::Connecting;
 }
 
+void FirmwareController::notifyConfigReloaded() {
+    config_.load();
+    connectivity_.transport().disconnect();
+    lastConnectTryMs_ = 0;
+    connectBackoffMs_ = 0;
+    connectAttempts_  = 0;
+    state_ = State::Connecting;
+}
+
 void FirmwareController::tick() {
+    ota_.handle();
+    if (ota_.isInProgress()) {
+        indicator_.show(domain::Status::OtaProgress);
+        if (connectivity_.isOnline()) {
+            connectivity_.transport().loop();
+        } else {
+            const unsigned long now = clock_.nowMs();
+            if (lastConnectTryMs_ == 0 || (now - lastConnectTryMs_ >= 2000UL)) {
+                lastConnectTryMs_ = now;
+                if (connectivity_.ensureConnected()) {
+                    state_ = State::Operational;
+                }
+            }
+        }
+        ota_.handle();
+        clock_.sleepMs(1);
+        return;
+    }
+
     switch (state_) {
         case State::Provisioning: runProvisioning(); break;
         case State::Connecting:   runConnecting();   break;

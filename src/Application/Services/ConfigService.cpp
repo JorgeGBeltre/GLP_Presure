@@ -26,8 +26,7 @@ bool ConfigService::applyRemoteUpdate(const RemoteConfigUpdate& update) {
         config_.mqttBroker = *update.mqttBroker;
         changed = true;
     }
-    if (update.mqttPort && *update.mqttPort > 0 && *update.mqttPort <= 65535 &&
-        (!config_.accountBound || *update.mqttPort != 1883)) {
+    if (update.mqttPort && *update.mqttPort > 0 && *update.mqttPort <= 65535) {
         config_.mqttPort = *update.mqttPort;
         changed = true;
     }

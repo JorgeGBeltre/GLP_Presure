@@ -113,3 +113,33 @@ TEST(FirmwareController, OperationalFallsBackToConnectingWhenLinkDrops) {
     f.controller.tick();
     EXPECT_EQ(f.controller.state(), State::Connecting);
 }
+
+TEST(FirmwareController, OtaInProgressPumpsTransportAndSuppressesSensorTelemetry) {
+    Fixture f;
+    f.repo.provisioned = true;
+    f.controller.setup();
+    f.clock.t = 0;      f.controller.tick(); // -> Operational
+    f.clock.t = 1000;   f.controller.tick(); // siembra telemetría
+    const int loopsBefore = f.transport.loops;
+
+    f.ota.inProgress = true;
+    f.clock.t = 35000;
+    f.controller.tick();
+
+    EXPECT_GT(f.transport.loops, loopsBefore);
+    EXPECT_TRUE(f.transport.published.empty());
+    EXPECT_EQ(f.indicator.last(), domain::Status::OtaProgress);
+}
+
+TEST(FirmwareController, NotifyConfigReloadedReconnectsImmediately) {
+    Fixture f;
+    f.repo.provisioned = true;
+    f.controller.setup();
+    f.controller.tick();
+    ASSERT_EQ(f.controller.state(), State::Operational);
+
+    f.controller.notifyConfigReloaded();
+    EXPECT_EQ(f.controller.state(), State::Connecting);
+    f.controller.tick();
+    EXPECT_EQ(f.controller.state(), State::Operational);
+}

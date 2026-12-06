@@ -64,7 +64,7 @@ Firmware for **remote measurement of Liquefied Petroleum Gas (LPG)** in horizont
 | **Pure LPG Physics & Thermodynamics** | Horizontal cylinder volume with hemispherical caps, saturated vapor pressure correlation, tilt compensation, acoustic time-of-flight speed-of-sound estimation, and strict non-finite (`NaN`/`Inf`) and non-positive dimension guards in `TankGeometry` and `SensorCalibrator` |
 | **Quick Pairing (BLE + SmartConfig)** | Simultaneous **BLE GATT (`GLP-<DeviceID>`)** and **Wi-Fi SmartConfig (`ESP-Touch / AirKiss`)** triggered immediately upon holding the button for `5.0 s` |
 | **SoftAP Portal (`GLP-CONFIG-<DeviceID>`)** | Stage 2 provisioning portal triggered by a 2nd `5.0 s` long press, disabling background STA `autoReconnect` (`WiFi.setAutoReconnect(false)`) for channel stability and supporting short-press cancellation plus `GET /device` + `POST /ap` JSON endpoints |
-| **Complete GATT Callbacks & Unified JSON Frame** | Full read/write support across GATT characteristics (`port`, `tank_radius_cm`, `tank_length_cm`, `device_key`, write-only secrets `apn_pass` / `mqtt_pass` / `ota_hmac_key` / `wifi_pass` / `bind_token`), DIS `0x180A` (`VESIS-GLP-S3`, `v1.0.1`), and bounded (`<= 2048` B) JSON / `Key=Value` frames (`0x0014`) |
+| **Complete GATT Callbacks & Unified JSON Frame** | Full read/write support across GATT characteristics (`port`, `tank_radius_cm`, `tank_length_cm`, `device_key`, write-only secrets `apn_pass` / `mqtt_pass` / `ota_hmac_key` / `wifi_pass` / `bind_token`), DIS `0x180A` (`VESIS-GLP-S3`, `v1.0.2`), and bounded (`<= 2048` B) JSON / `Key=Value` frames (`0x0014`) |
 | **Local LAN HTTP Server (`:8081`) + mDNS** | Local endpoints `/zeroconf/info` (`GET`/`POST`), `/zeroconf/signal_strength`, `/zeroconf/sled`, `/zeroconf/wifi`, `/zeroconf/config`, `/zeroconf/unlink`, and `/zeroconf/ota_unlock` advertised via `_iot._tcp.local` mDNS + secret-free UDP `:48899` (`IOT_DISCOVER`) enforcing `AES-128-CBC` (`MD5(deviceKey)`) encrypted envelopes whenever `account_bound` is active |
 | **Non-Blocking LED Indicator (`100 ms`)** | Multi-pattern state machine (`QuickPairing`, `CompatibleAp`, `Connecting`, `Operational` with `sledOnline`, `Anomaly`, `Error`) |
 | **Stationary Tank Drift Filter & Tamper Guard (`GTRDF` / `GTTOW` / `GTGEO`)** | Pins stationary LPG tank GPS coordinates within `30 m` (`GTRDF`) and flags unauthorized tank relocation (`tamper_moved`, `>= 50 m` displacement) |
@@ -255,7 +255,7 @@ PROVISIONING
 ```
 
 ### BLE GATT Specification
-The BLE provisioning portal starts a GATT Server with Service UUID `12345678-1234-1234-1234-123456789abc`, Standard Bluetooth Device Information Service `0x180A` (`"VESIS-GLP-S3"`, `"v1.0.1"`, `"ESP32-S3"`, `"VESIS"`), and 7-byte Manufacturer Specific Data `[0xFF, 0xFF, 'V', 'S', stateByte, 0x04, provFlags]` (`device_code = 0x04`, `device_family = "glp_pressure"`). 
+The BLE provisioning portal starts a GATT Server with Service UUID `12345678-1234-1234-1234-123456789abc`, Standard Bluetooth Device Information Service `0x180A` (`"VESIS-GLP-S3"`, `"v1.0.2"`, `"ESP32-S3"`, `"VESIS"`), and 7-byte Manufacturer Specific Data `[0xFF, 0xFF, 'V', 'S', stateByte, 0x04, provFlags]` (`device_code = 0x04`, `device_family = "glp_pressure"`). 
 Clients can configure the device via the following characteristic UUIDs (secret fields are strictly write-only):
 
 | Characteristic UUID | Parameter | Permissions / Type & Description |
@@ -289,7 +289,7 @@ Clients can configure the device via the following characteristic UUIDs (secret 
 2. **Stage 2 — Compatible SoftAP Portal (`GLP-CONFIG-<DeviceID>`)**:
    - Holding the button for another **5.0 seconds** while in Quick Pairing cleanly tears down NimBLE and switches to the SoftAP `GLP-CONFIG-<DeviceID>` (password `glp12345`, IP `192.168.4.1`, `WiFi.setAutoReconnect(false)`) with fast continuous blinking (`100 ms ON / 100 ms OFF`).
    - Exposes both the pre-populated HTML form and the Compatible Pairing JSON endpoints (`GET /device`, `POST /ap` with `device_family = "glp_pressure"`, `device_code = 4`, `credential_mode`, `apn_auto_detected`, `adopt_ready`, and `account_bound`).
-   - A **short press** cancels pairing mode and resumes normal operation.
+   - A **short press** cancels pairing mode and resumes normal operation; **5 rapid short presses** (`<= 650 ms` gap, `<= 3200 ms` window) or a **10.0-second continuous hold** (`5.0 s` + `5.0 s` extra, waiting for `GPIO 0` release before reboot) performs a physical factory reset back to Stage 1 Quick Pairing.
 
 ---
 
@@ -411,7 +411,7 @@ Every 30 seconds, the device publishes telemetric data to `glp/telemetria/{devic
     "ChipId": "A1B2C3D4E5F6",
     "ChipType": "ESP32-S3",
     "MacAddress": "XX:XX:XX:XX:XX:XX",
-    "FirmwareVersion": "v1.0.1",
+    "FirmwareVersion": "v1.0.2",
     "DeviceId": "A1B2C3D4E5F6",
     "IMEI": "",
     "IMSI": "",

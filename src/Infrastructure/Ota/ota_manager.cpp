@@ -16,7 +16,7 @@ static MQTTOTAv5 ota;
 // (onSuccess/onError). Lo consume Infrastructure/Ota/Mqttv5OtaService.
 static volatile bool g_otaInProgress = false;
 
-bool otaInProgress() { return g_otaInProgress; }
+bool otaInProgress() { return g_otaInProgress || ota.isUpdateInProgress(); }
 
 void initOTA() {
     // begin() is called inside mqtt.onConnect() — this is the required pattern
@@ -41,7 +41,7 @@ void initOTA() {
     });
 
     ota.onSuccess([](const String& ver) {
-        g_otaInProgress = false;
+        g_otaInProgress = true;
         glp::infra::EspSystemControl::markGracefulReboot();
         Serial.printf("[OTA] Firmware v%s installed. Restarting...\n", ver.c_str());
     });

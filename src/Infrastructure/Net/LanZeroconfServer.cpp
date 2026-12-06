@@ -221,7 +221,9 @@ void LanZeroconfServer::dispatchZeroconf(const char* uri, const String& rawBody,
     const bool isPublicReadUri =
         std::strcmp(uri, "/zeroconf/info") == 0 ||
         std::strcmp(uri, "/zeroconf/signal_strength") == 0;
-    if ((isAccountBound() || !devCfg.deviceKey.empty()) && !isEncrypted && !isPublicReadUri) {
+    const bool isSelfAuthenticatedUnlink =
+        std::strcmp(uri, "/zeroconf/unlink") == 0;
+    if ((isAccountBound() || !devCfg.deviceKey.empty()) && !isEncrypted && !isPublicReadUri && !isSelfAuthenticatedUnlink) {
         writeError(401);
         return;
     }
@@ -367,6 +369,7 @@ void LanZeroconfServer::dispatchZeroconf(const char* uri, const String& rawBody,
         const char* incomingUsr = dataObj["mqtt_user"] | (dataObj["apikey"] | dataObj["account"]);
         const char* incomingTok = dataObj["bind_token"] | dataObj["token"];
         const char* incomingOtaKey = dataObj["ota_hmac_key"] | dataObj["ota_key"];
+        const bool ownerAuthorized = !alreadyBound || isEncrypted;
         const bool attemptsCredentialChange =
             (incomingBrk && std::strlen(incomingBrk) > 0 && devCfg.mqttBroker != incomingBrk) ||
             (incomingUsr && std::strlen(incomingUsr) > 0 && devCfg.mqttUser != incomingUsr) ||
@@ -374,13 +377,13 @@ void LanZeroconfServer::dispatchZeroconf(const char* uri, const String& rawBody,
             (incomingTok && std::strlen(incomingTok) > 0) ||
             (incomingOtaKey && std::strlen(incomingOtaKey) > 0 && !devCfg.otaHmacKey.empty() && devCfg.otaHmacKey != incomingOtaKey);
 
-        if (alreadyBound && attemptsCredentialChange) {
+        if (!ownerAuthorized && attemptsCredentialChange) {
             writeError(403);
             return;
         }
 
         bool hasBrokerBundle = false;
-        if (!alreadyBound) {
+        if (ownerAuthorized) {
             if (incomingBrk && std::strlen(incomingBrk) > 0) {
                 devCfg.mqttBroker = incomingBrk;
                 hasBrokerBundle = true;
@@ -396,18 +399,20 @@ void LanZeroconfServer::dispatchZeroconf(const char* uri, const String& rawBody,
                 devCfg.bindToken = incomingTok;
                 hasBrokerBundle = true;
             }
-        }
-        if (incomingOtaKey && std::strlen(incomingOtaKey) > 0 && (!alreadyBound || devCfg.otaHmacKey.empty())) {
-            devCfg.otaHmacKey = incomingOtaKey;
+            if (incomingOtaKey && std::strlen(incomingOtaKey) > 0) {
+                devCfg.otaHmacKey = incomingOtaKey;
+            }
         }
 
         if (dataObj.containsKey("mqtt_port") || dataObj.containsKey("port")) {
             int p = dataObj["mqtt_port"] | (dataObj["port"] | 0);
-            if (p <= 0 || p > 65535 || ((alreadyBound || hasBrokerBundle) && p == 1883)) {
+            if (p <= 0 || p > 65535) {
                 writeError(400);
                 return;
             }
-            devCfg.mqttPort = p;
+            if (ownerAuthorized) {
+                devCfg.mqttPort = p;
+            }
         }
         if (hasBrokerBundle) {
             devCfg.accountBound = true;
